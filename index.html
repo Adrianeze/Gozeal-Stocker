@@ -408,7 +408,10 @@ const LOW_STOCK_THRESHOLD=15;
 function artTotalQty(art){ return art.sizes.reduce((a,s)=>a+(parseInt(s.qty||0,10)||0),0); }
 function isLowStock(art){ const t=artTotalQty(art); return t>0 && t<LOW_STOCK_THRESHOLD; }
 function countLowStock(){ return state.articles.filter(isLowStock).length; }
-function countBestSeller(){ return state.articles.filter(a=>isBestSeller(a.name)).length; }
+function countBestSeller(){ return state.articles.filter(a=>isBestSeller(a.name) && !isFullyOutOfStock(a)).length; }
+const VARIANT_PRODUCTS=new Set(["COZE","PRIME","FODEN","FOLYDE","YORA","REVER","JON","JUDE","DIEGO","RAIDEN","NONE","SPIDER","STELLAR","OSBONE","SCRAPE","HENRY","SEREN","STICK","MORA","NATALI","REVOLT","HELLEN","TRUFIT","REBELION","SKELETON","NEX","JIVA","BOUND"]);
+function isFullyOutOfStock(art){ return artTotalQty(art)===0; }
+function countVisible(){ return state.articles.filter(a=>!isFullyOutOfStock(a)).length; }
 
 function load(){
   try{
@@ -433,6 +436,7 @@ function artCategory(art){ return (art.category||"").trim()||"Tanpa Kategori"; }
 function uniqueCategories(){ const s=new Set(); state.articles.forEach(a=>s.add(artCategory(a))); return [...s].sort((a,b)=>a.localeCompare(b,"id")); }
 function resetCatFilter(){ state.catFilter = uniqueCategories(); }
 function isArtActive(art){
+  if(isFullyOutOfStock(art)) return false; // habis seluruh size -> sembunyikan di semua filter
   const m=state.filterMode||"category";
   if(m==="lowstock") return isLowStock(art);
   if(m==="bestseller") return isBestSeller(art.name);
@@ -449,16 +453,22 @@ function presentedArticles(){
   let arr=state.articles.map((art,ai)=>({art,ai})).filter(x=>isArtActive(x.art));
   const q=searchQuery.trim().toLowerCase();
   if(q) arr=arr.filter(x=>String(x.art.name||"").toLowerCase().includes(q));
-  // Group variants of the same product (by base name) together.
-  // Groups sorted by max total qty desc; within a group sorted by total qty desc.
-  const meta=arr.map(x=>({art:x.art,ai:x.ai,base:productBase(x.art.name),tot:artTotalQty(x.art)}));
+  // Hanya produk di VARIANT_PRODUCTS yang variannya digabung & diurutkan bareng
+  // (group by max qty desc, dalam group by qty desc). Produk lain urut biasa by qty desc.
+  const meta=arr.map(x=>{
+    const base=productBase(x.art.name);
+    const group=VARIANT_PRODUCTS.has(base)?base:null;
+    return {art:x.art,ai:x.ai,group,tot:artTotalQty(x.art)};
+  });
   const gmax={};
-  meta.forEach(x=>{ gmax[x.base]=Math.max(gmax[x.base]||0,x.tot); });
+  meta.forEach(x=>{ if(x.group!==null) gmax[x.group]=Math.max(gmax[x.group]||0,x.tot); });
+  const eff=x=>x.group!==null?gmax[x.group]:x.tot;
   meta.sort((a,b)=>{
-    const gm=gmax[b.base]-gmax[a.base];
-    if(gm!==0) return gm;
-    if(a.base!==b.base) return a.base<b.base?-1:1;
-    return b.tot-a.tot;
+    const d=eff(b)-eff(a);
+    if(d!==0) return d;
+    if(a.group!==null&&b.group!==null&&a.group===b.group) return b.tot-a.tot;
+    const an=String(a.art.name||""),bn=String(b.art.name||"");
+    return an<bn?-1:an>bn?1:0;
   });
   return meta;
 }
@@ -675,14 +685,14 @@ function renderFilter(){
   if(modes) modes.querySelectorAll(".fmode").forEach(b=>b.classList.toggle("active",b.dataset.fmode===m));
   const body=document.getElementById("filterBody");
   const catAllBtn=document.getElementById("catAll");
-  const total=state.articles.length;
+  const total=countVisible();
   if(m==="category"){
     const cats=uniqueCategories();
     if(!Array.isArray(state.catFilter)) state.catFilter=[];
     const valid=new Set(cats);
     state.catFilter=state.catFilter.filter(c=>valid.has(c));
     const counts={};
-    state.articles.forEach(a=>{ const c=artCategory(a); counts[c]=(counts[c]||0)+1; });
+    state.articles.forEach(a=>{ if(isFullyOutOfStock(a)) return; const c=artCategory(a); counts[c]=(counts[c]||0)+1; });
     body.innerHTML=`<div class="cat-chips" id="catChips">${cats.map(c=>`<div class="cat-chip ${state.catFilter.includes(c)?"active":""}" data-cat="${escapeAttr(c)}"><span>${escapeHtml(c)}</span><span class="ct">${counts[c]} produk</span></div>`).join("")}</div>`;
     body.querySelectorAll("[data-cat]").forEach(ch=>ch.addEventListener("click",()=>{
       const c=ch.dataset.cat; const i=state.catFilter.indexOf(c);
