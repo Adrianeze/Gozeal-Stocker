@@ -443,21 +443,25 @@ function isArtActive(art){
   return state.catFilter.includes(artCategory(art));
 }
 function activeArticles(){ return state.articles.filter(isArtActive); }
-function productBase(name){
-  const n=String(name||"").trim();
-  if(!n) return "";
-  if(n.indexOf("|")>=0) return n.split("|")[0].trim().toUpperCase();
-  return n.split(/\s+/)[0].toUpperCase();
+const _VP_MATCHERS=[...VARIANT_PRODUCTS].map(k=>({k,re:new RegExp("\\b"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b","i")}));
+/* Cari keyword varian di SELURUH nama produk (word-boundary), bukan cuma kata pertama.
+   "TEES COZE | MAROON" & "SHIRT | COZE BLACK" -> grup "COZE";
+   "X ... | JOURNEY" TIDAK cocok "JON" karena \b. Tidak ada keyword -> tidak di-group. */
+function variantGroupKey(name){
+  const n=String(name||"");
+  if(!n) return null;
+  for(const m of _VP_MATCHERS){ if(m.re.test(n)) return m.k; }
+  return null;
 }
 function presentedArticles(){
   let arr=state.articles.map((art,ai)=>({art,ai})).filter(x=>isArtActive(x.art));
   const q=searchQuery.trim().toLowerCase();
   if(q) arr=arr.filter(x=>String(x.art.name||"").toLowerCase().includes(q));
-  // Hanya produk di VARIANT_PRODUCTS yang variannya digabung & diurutkan bareng
-  // (group by max qty desc, dalam group by qty desc). Produk lain urut biasa by qty desc.
+  // HANYA produk yang namanya mengandung keyword VARIANT_PRODUCTS (COZE, MORA, dll)
+  // yang variannya digabung & diurutkan bareng (group by max qty desc, dalam group qty desc).
+  // Produk lain (TEES, BASIC TEE, SHIRT BOXY, dll) urut biasa by qty desc.
   const meta=arr.map(x=>{
-    const base=productBase(x.art.name);
-    const group=VARIANT_PRODUCTS.has(base)?base:null;
+    const group=variantGroupKey(x.art.name);
     return {art:x.art,ai:x.ai,group,tot:artTotalQty(x.art)};
   });
   const gmax={};
