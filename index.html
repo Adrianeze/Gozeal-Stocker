@@ -401,6 +401,9 @@
           <button class="scope-pill active" data-scope="all" type="button">Semua Produk</button>
           <button class="scope-pill" data-scope="category" type="button">Pilih Kategori</button>
           <button class="scope-pill" data-scope="products" type="button">Pilih Produk</button>
+          <button class="scope-pill" data-scope="lowstock" type="button">Low Stock</button>
+          <button class="scope-pill" data-scope="deadstock" type="button">Dead Stock</button>
+          <button class="scope-pill" data-scope="bestseller" type="button">Best Seller</button>
         </div>
       </div>
       <div id="expScopeBody"></div>
@@ -1382,10 +1385,15 @@ function exportCandidates(){
     .map((a)=>({a,cat:artCategory(a),tot:artTotalQty(a)}))
     .sort((x,y)=>y.tot-x.tot||x.a.name.localeCompare(y.a.name,"id"));
 }
+/* label scope untuk nama file & header PDF */
+const SCOPE_LABELS={all:"semua",category:"kategori",products:"produk",lowstock:"low_stock",deadstock:"dead_stock",bestseller:"best_seller"};
 function selectedArticles(){
   const cand=exportCandidates();
   if(expState.scope==="category") return cand.filter(x=>expState.cats.has(x.cat));
   if(expState.scope==="products") return cand.filter(x=>expState.prods.has(x.a.id));
+  if(expState.scope==="lowstock") return cand.filter(x=>isLowStock(x.a));
+  if(expState.scope==="deadstock") return cand.filter(x=>isDeadStock(x.a));
+  if(expState.scope==="bestseller") return cand.filter(x=>isBestSeller(x.a.name));
   return cand;
 }
 function renderExportModal(){
@@ -1411,6 +1419,15 @@ function renderExportModal(){
     body.querySelectorAll("[data-prod]").forEach(ch=>ch.addEventListener("change",()=>{
       const id=ch.dataset.prod; ch.checked?expState.prods.add(id):expState.prods.delete(id); renderExportModal();
     }));
+  } else if(expState.scope==="lowstock"||expState.scope==="deadstock"||expState.scope==="bestseller"){
+    /* scope filter stok: tampilkan daftar produk yang masuk kriteria (read-only, info aja) */
+    const sel=selectedArticles();
+    const labels={lowstock:`produk dengan minimal satu size &lt; ${LOW_SIZE_THRESHOLD} pcs`,deadstock:`produk dengan total stok ${DEAD_STOCK_THRESHOLD} pcs ke bawah`,bestseller:"produk yang terdeteksi sebagai best seller"};
+    body.innerHTML=`<div class="exp-panel-label">Produk yang masuk kriteria (${sel.length})</div>
+      <div class="pick-list" style="margin-top:8px" id="expFilterList">
+        ${sel.length===0?`<div class="pick-item" style="cursor:default;color:var(--muted)">Tidak ada produk ${labels[expState.scope]}.</div>`:
+          sel.map(x=>`<div class="pick-item" style="cursor:default"><span class="pk-nm">${escapeHtml(x.a.name||"(tanpa nama)")}<span style="color:var(--muted);font-size:.72rem"> · ${escapeHtml(x.cat)}</span></span><span class="pk-sub">${x.tot.toLocaleString("id-ID")} pcs</span></div>`).join("")}
+      </div>`;
   } else body.innerHTML="";
   const sel=selectedArticles();
   const nSizes=sel.reduce((n,x)=>n+x.a.sizes.length,0);
@@ -1435,7 +1452,7 @@ function doExport(){
   const sel=selectedArticles();
   if(sel.length===0){ toast("Tidak ada produk terpilih"); return; }
   const rows=exportRows(sel);
-  const scopeName = expState.scope==="all"?"semua":expState.scope==="category"?"kategori":"produk";
+  const scopeName = SCOPE_LABELS[expState.scope]||"semua";
   if(expState.fmt==="excel") exportExcel(rows,sel,scopeName);
   else exportPdf(rows,sel,scopeName);
   closeExportModal();
