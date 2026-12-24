@@ -1422,27 +1422,34 @@ function renderExportModal(){
   } else if(expState.scope==="lowstock"||expState.scope==="deadstock"||expState.scope==="bestseller"){
     /* scope filter stok: tampilkan daftar produk yang masuk kriteria (read-only, info aja) */
     const sel=selectedArticles();
-    const labels={lowstock:`produk dengan minimal satu size &lt; ${LOW_SIZE_THRESHOLD} pcs`,deadstock:`produk dengan total stok ${DEAD_STOCK_THRESHOLD} pcs ke bawah`,bestseller:"produk yang terdeteksi sebagai best seller"};
+    const labels={lowstock:`produk dengan minimal satu size &lt; ${LOW_SIZE_THRESHOLD} pcs (export hanya size yang &lt; ${LOW_SIZE_THRESHOLD} pcs)`,deadstock:`produk dengan total stok ${DEAD_STOCK_THRESHOLD} pcs ke bawah`,bestseller:"produk yang terdeteksi sebagai best seller"};
+    const sub = expState.scope==="lowstock"
+      ? x=>{ const ls=lowSizeList(x.a); const t=ls.reduce((n,s)=>n+(parseInt(s.qty||0,10)||0),0); return `${ls.length} size &lt; ${LOW_SIZE_THRESHOLD} · ${t.toLocaleString("id-ID")} pcs`; }
+      : x=>`${x.tot.toLocaleString("id-ID")} pcs`;
     body.innerHTML=`<div class="exp-panel-label">Produk yang masuk kriteria (${sel.length})</div>
       <div class="pick-list" style="margin-top:8px" id="expFilterList">
         ${sel.length===0?`<div class="pick-item" style="cursor:default;color:var(--muted)">Tidak ada produk ${labels[expState.scope]}.</div>`:
-          sel.map(x=>`<div class="pick-item" style="cursor:default"><span class="pk-nm">${escapeHtml(x.a.name||"(tanpa nama)")}<span style="color:var(--muted);font-size:.72rem"> · ${escapeHtml(x.cat)}</span></span><span class="pk-sub">${x.tot.toLocaleString("id-ID")} pcs</span></div>`).join("")}
+          sel.map(x=>`<div class="pick-item" style="cursor:default"><span class="pk-nm">${escapeHtml(x.a.name||"(tanpa nama)")}<span style="color:var(--muted);font-size:.72rem"> · ${escapeHtml(x.cat)}</span></span><span class="pk-sub">${sub(x)}</span></div>`).join("")}
       </div>`;
   } else body.innerHTML="";
   const sel=selectedArticles();
-  const nSizes=sel.reduce((n,x)=>n+x.a.sizes.length,0);
+  const nSizes=sel.reduce((n,x)=>n+exportSizeList(x.a).length,0);
   const meta=document.getElementById("expMeta");
   meta.innerHTML= sel.length===0
-    ? `<strong>0 produk terpilih.</strong> Pilih minimal 1 ${expState.scope==="category"?"kategori":expState.scope==="products"?"produk":""} dulu.`
-    : `<strong>${sel.length} produk · ${nSizes} baris size</strong> akan di-export ke <strong>${expState.fmt==="excel"?"Excel (.xlsx)":"PDF (.pdf)"}</strong>.<br>Kolom: No, Kategori, Artikel, Size, SKU, Stok Total, ${state.marketplaces.map(m=>`${escapeHtml(m.name)} ${m.pct}%`).join(", ")}.`;
+    ? `<strong>0 produk terpilih.</strong> ${expState.scope==="category"?"Pilih minimal 1 kategori dulu.":expState.scope==="products"?"Pilih minimal 1 produk dulu.":"Tidak ada produk yang masuk kriteria ini."}`
+    : `<strong>${sel.length} produk · ${nSizes} baris size</strong> akan di-export ke <strong>${expState.fmt==="excel"?"Excel (.xlsx)":"PDF (.pdf)"}</strong>.${expState.scope==="lowstock"?` Untuk Low Stock, hanya baris size dengan stok &lt; ${LOW_SIZE_THRESHOLD} pcs yang di-export.`:""}<br>Kolom: No, Kategori, Artikel, Size, SKU, Stok Total, ${state.marketplaces.map(m=>`${escapeHtml(m.name)} ${m.pct}%`).join(", ")}.`;
   document.getElementById("expGo").disabled = sel.length===0;
 }
+/* revisi 11: size low stock sebuah artikel (qty>0 & < threshold) */
+function lowSizeList(art){ return art.sizes.filter(s=>{ const q=parseInt(s.qty||0,10)||0; return q>0&&q<LOW_SIZE_THRESHOLD; }); }
+/* revisi 11: scope lowstock cuma bawa size < threshold (kayak tampilan Low Stock), scope lain semua size */
+function exportSizeList(art){ return expState.scope==="lowstock" ? lowSizeList(art) : art.sizes; }
 /* baris tabel export: No | Kategori | Artikel | Size | SKU | Stok Total | % per marketplace */
 function exportRows(sel){
   const pcts=state.marketplaces.map(m=>Number(m.pct)||0);
   const head=["No","Kategori","Artikel","Size","SKU","Stok Total",...state.marketplaces.map(m=>`${m.name} (${m.pct}%)`)];
   const rows=[head]; let no=0;
-  sel.forEach(x=>x.a.sizes.forEach(s=>{
+  sel.forEach(x=>exportSizeList(x.a).forEach(s=>{
     const total=Math.max(0,parseInt(s.qty||0,10)||0);
     rows.push([++no,x.cat,x.a.name||"",s.label||"",s.sku||"",total,...allocate(total,pcts)]);
   }));
@@ -1476,7 +1483,9 @@ function exportPdf(rows,sel,scopeName){
     ...mpNames.map(n=>({content:n,styles:{halign:"right"}}))];
   const bodyRows=rows.slice(1).map(r=>[r[0],r[1],r[2],r[3],r[4],{content:String(r[5]),styles:{halign:"right"}},
     ...r.slice(6).map(v=>({content:v.toLocaleString("id-ID"),styles:{halign:"right"}}))]);
-  const totalPcs=sel.reduce((n,x)=>n+x.tot,0);
+  const totalPcs=sel.reduce((n,x)=>n+(expState.scope==="lowstock"
+    ? lowSizeList(x.a).reduce((m,s)=>m+(parseInt(s.qty||0,10)||0),0)
+    : x.tot),0);
   doc.setFont("helvetica","bold"); doc.setFontSize(13);
   doc.text("Gozeal Stock Splitter — Laporan Pembagian Stok",14,15);
   doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(110);
